@@ -1,6 +1,5 @@
 #pragma once
 #include "chinpansy/game.hpp"
-#include "chinpansy/mini.hpp"
 #include "chinpansy/search.hpp"
 #include <atomic>
 #include <istream>
@@ -29,7 +28,7 @@ public:
   Thinking &operator=(const Thinking &) = delete;
   Thinking &operator=(Thinking &&) = delete;
 
-  void start(const chinpansy::Game &game, const chinpansy::Mini &model, Request request);
+  void start(const chinpansy::Game &game, chinpansy::Searcher &searcher, Request request);
   void output(std::string text, bool wait);
   void finish(bool respond);
 

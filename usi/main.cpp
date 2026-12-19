@@ -1,5 +1,6 @@
 #include "chinpansy/game.hpp"
 #include "chinpansy/mini.hpp"
+#include "chinpansy/search.hpp"
 #include "model_io.hpp"
 #include "think.hpp"
 #ifdef __EMSCRIPTEN__
@@ -26,12 +27,12 @@ using chinpansy::Policy;
 using chinpansy::Position;
 
 void identify() {
-  std::cout << "id name Chinpansy " CHINPANSY_VERSION "+11mini\n"
-               "id author Chinpansy contributors\n"
-               "option name Policy type combo default Beginner var Beginner var Random var Mini\n"
-               "option name EvalDir type string default eval\n"
-               "option name Seed type spin default 0 min 0 max 2147483647\n"
-               "usiok\n";
+  usi::send("id name Chinpansy " CHINPANSY_VERSION "+11mini\n"
+            "id author Chinpansy contributors\n"
+            "option name Policy type combo default Beginner var Beginner var Random var Mini\n"
+            "option name EvalDir type string default eval\n"
+            "option name Seed type spin default 0 min 0 max 2147483647\n"
+            "usiok");
 }
 
 std::expected<Position, std::string> start_position(std::istream &input) {
@@ -131,16 +132,19 @@ public:
       const auto directory = options_.directory;
       if (options_.set(input)) {
         if (!options_.mini || directory != options_.directory) {
-          model_.reset();
+          searcher_.reset();
         }
         player_ = options_.make_player();
       } else {
-        std::cout << "info string invalid option\n";
+        usi::send("info string invalid option");
       }
     } else if (command == "usinewgame" || command == "gameover") {
       thinking_.finish(false);
       game_.reset();
       if (command == "usinewgame") {
+        if (searcher_) {
+          searcher_->new_game();
+        }
         player_ = options_.make_player();
       }
     } else if (command == "position") {
@@ -158,12 +162,12 @@ public:
 
 private:
   void ready() {
-    if (options_.mini && !model_) {
+    if (options_.mini && !searcher_) {
       auto loaded = chinpansy::io::read_mini(options_.directory);
       if (!loaded) {
-        std::cout << "info string error loading 11mini: " << loaded.error() << '\n';
+        usi::send("info string error loading 11mini: " + loaded.error());
       } else {
-        model_ = std::move(*loaded);
+        searcher_.emplace(std::move(*loaded));
       }
     }
     usi::send("readyok");
@@ -186,8 +190,8 @@ private:
   }
 
   void show_evaluation() const {
-    if (model_ && game_) {
-      const int value = model_->evaluate(game_->position());
+    if (searcher_ && game_) {
+      const int value = searcher_->model().evaluate(game_->position());
       usi::send("Final evaluation: " + std::to_string(value * 10 / 9) + " cp (side to move), " + std::to_string(value) +
                 " (internal units)");
     } else {
@@ -200,7 +204,7 @@ private:
     if (!parsed) {
       // 前局面や、反則直前までの棋譜で誤って応答しない。
       game_.reset();
-      std::cout << "info string invalid position: " << parsed.error() << '\n';
+      usi::send("info string invalid position: " + parsed.error());
       return;
     }
     game_ = std::move(*parsed);
@@ -209,7 +213,7 @@ private:
   void go(std::istream &input) {
     const auto request = usi::request(input, game_ ? &*game_ : nullptr);
     if (request.mate) {
-      std::cout << "checkmate notimplemented\n";
+      usi::send("checkmate notimplemented");
       return;
     }
     if (!game_ || game_->result()) {
@@ -219,10 +223,10 @@ private:
     } else if (!options_.mini) {
       const auto move = player_.choose(*game_);
       thinking_.output(move ? "bestmove " + move->usi() : "bestmove resign", request.wait);
-    } else if (model_) {
-      thinking_.start(*game_, *model_, request);
+    } else if (searcher_) {
+      thinking_.start(*game_, *searcher_, request);
     } else {
-      std::cout << "info string error 11mini unavailable; set EvalDir and call isready\n";
+      usi::send("info string error 11mini unavailable; set EvalDir and call isready");
       thinking_.output("bestmove resign", request.wait);
     }
   }
@@ -230,7 +234,7 @@ private:
   Options options_;
   Player player_ = options_.make_player();
   std::optional<Game> game_;
-  std::optional<chinpansy::Mini> model_;
+  std::optional<chinpansy::Searcher> searcher_;
   usi::Thinking thinking_;
 };
 
@@ -247,7 +251,6 @@ bool dispatch(Session &session, std::string line) {
   if (!command.empty()) {
     session.handle(command, input);
   }
-  std::cout.flush();
   return true;
 }
 } // namespace
@@ -259,6 +262,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void usi_command(const char *line) {
 }
 #else
 int main() {
+  // 各応答側で同期してフラッシュする。入力時に別スレッドの出力をフラッシュしない。
+  std::cin.tie(nullptr);
   Session session;
   for (std::string line; std::getline(std::cin, line);) {
     if (!dispatch(session, std::move(line))) {

@@ -7,6 +7,7 @@ add_library(chinpansy STATIC
   src/policy.cpp
   src/weights.cpp
   src/mini.cpp
+  src/see.cpp
   src/search.cpp
 )
 add_library(chinpansy::chinpansy ALIAS chinpansy)

@@ -6,7 +6,7 @@ FetchContent_Declare(doctest
 )
 FetchContent_MakeAvailable(doctest)
 
-add_executable(chinpansy-tests types.cpp position.cpp rules.cpp reference.cpp game.cpp policy.cpp)
+add_executable(chinpansy-tests types.cpp position.cpp rules.cpp reference.cpp game.cpp policy.cpp see.cpp search_table.cpp)
 target_compile_definitions(chinpansy-tests PRIVATE DOCTEST_CONFIG_SUPER_FAST_ASSERTS)
 target_link_libraries(chinpansy-tests PRIVATE chinpansy::chinpansy doctest::doctest_with_main)
 target_include_directories(chinpansy-tests PRIVATE ../core/src)

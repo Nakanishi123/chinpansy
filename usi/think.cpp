@@ -1,6 +1,5 @@
 #include "think.hpp"
 #include "chinpansy/game.hpp"
-#include "chinpansy/mini.hpp"
 #include "chinpansy/search.hpp"
 #include "chinpansy/types.hpp"
 #include <algorithm>
@@ -38,11 +37,11 @@ struct Budget {
 };
 
 std::string answer(const chinpansy::Game &game,
-                   const chinpansy::Mini &model,
+                   chinpansy::Searcher &searcher,
                    chinpansy::Limits limits,
                    const std::atomic_bool &stop) {
   const auto start = Clock::now();
-  const auto result = chinpansy::search(game, model, limits, stop);
+  const auto result = searcher.run(game, limits, stop);
   const auto elapsed = std::max<std::int64_t>(1, std::chrono::duration_cast<Ms>(Clock::now() - start).count());
   const auto nps = result.nodes * 1000 / static_cast<std::uint64_t>(elapsed);
   std::ostringstream text;
@@ -135,17 +134,17 @@ void Thinking::output(std::string text, bool wait) {
     send(text);
   }
 }
-void Thinking::start(const chinpansy::Game &game, const chinpansy::Mini &model, Request request) {
+void Thinking::start(const chinpansy::Game &game, chinpansy::Searcher &searcher, Request request) {
   stop_.store(false);
 #ifdef __EMSCRIPTEN__
   // 同期式の検証用WASMでは、未完了の探索へ別コマンドを送れない。
   if (request.wait) {
     request.limits.time = Ms{100};
   }
-  output(answer(game, model, request.limits, stop_), request.wait);
+  output(answer(game, searcher, request.limits, stop_), request.wait);
 #else
   worker_ = std::jthread(
-      [this, game, model, request]() { output(answer(game, model, request.limits, stop_), request.wait); });
+      [this, game, &searcher, request]() { output(answer(game, searcher, request.limits, stop_), request.wait); });
 #endif
 }
 } // namespace usi
