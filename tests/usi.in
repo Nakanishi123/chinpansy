@@ -1,0 +1,31 @@
+usi
+isready
+setoption name Seed value 42
+setoption name Policy value Beginner
+usinewgame
+position startpos moves 7g7f 3c3d
+go btime 1000 wtime 1000 byoyomi 100
+usinewgame
+position startpos moves 7g7f 3c3d
+go infinite
+isready
+stop
+stop
+setoption name Policy value Random
+position sfen 8k/8R/7K1/9/9/9/9/9/9 w - 1
+go ponder
+isready
+ponderhit
+position sfen 8k/9/7KG/9/9/9/9/9/9 b - 1 moves 1c1b
+go nodes 1
+position sfen 4K4/PPPPPPPPP/4G4/9/9/9/9/9/4k4 b 2RB3P 1
+go movetime 1
+position startpos moves 7g7f 7g7f
+go
+position sfen 9/9/9/9/9/9/9/9/9 b - 1
+go
+position startpos
+go depth 1
+gameover win
+quit
+isready

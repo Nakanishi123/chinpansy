@@ -1,0 +1,22 @@
+BasedOnStyle: LLVM
+Standard: Latest
+ColumnLimit: 120
+
+# 不要な差分を抑制する
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+AlignConsecutiveMacros: None
+AlignTrailingComments: false
+
+# コードの1行への圧縮を抑制する
+AllowShortBlocksOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+
+# 長い引数を1行ずつ配置する
+BinPackArguments: false
+BinPackParameters: OnePerLine
+
+# コメントの不要な書き換えを防止する
+ReflowComments: Never
