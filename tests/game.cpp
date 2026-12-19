@@ -2,12 +2,17 @@
 #include "chinpansy/move.hpp"
 #include "chinpansy/position.hpp"
 #include "chinpansy/types.hpp"
+#include "search_access.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace chinpansy {
 namespace {
@@ -166,6 +171,71 @@ TEST_CASE("入玉宣言の枚数に玉と持駒は含めず、点数に敵陣外
 TEST_CASE("入玉宣言で竜と馬はそれぞれ5点として数える") {
   const Game game{parse_position("4K4/PPPPPPPPP/3+B+R4/9/9/9/9/9/k8 b R4P 1")};
   CHECK(game.can_declare_win());
+}
+
+void check_search_state(const Game &search, const Game &normal) {
+  CHECK(search.position() == normal.position());
+  CHECK(search.last_move() == normal.last_move());
+  CHECK(search.last_move(1) == normal.last_move(1));
+  CHECK(std::ranges::equal(search.legal_moves(), normal.legal_moves()));
+  CHECK(search.result() == normal.result());
+  CHECK(search.can_declare_win() == normal.can_declare_win());
+  CHECK(detail::SearchAccess::in_check(search) == normal.position().in_check(normal.position().turn()));
+}
+
+// 通常着手と同じ手順を探索側でたどり、戻した後に同じバッファを再使用する。
+void verify_search_line(const Game &root, std::initializer_list<std::string_view> line) {
+  auto search = root;
+  auto normal = root;
+  std::vector<std::vector<Move>> buffers(line.size());
+  for (int iteration = 0; iteration < 2; ++iteration) {
+    std::size_t depth = 0;
+    for (const auto usi : line) {
+      INFO(usi);
+      check_search_state(search, normal);
+      REQUIRE(normal.play(usi).has_value());
+      const auto move = normal.last_move();
+      if (!move) {
+        FAIL("着手が記録されていません");
+        return;
+      }
+      const auto parent = search.legal_moves();
+      const auto before = search.position();
+      CHECK(detail::SearchAccess::gives_check(search, *move) == normal.position().in_check(normal.position().turn()));
+      CHECK(search.position() == before);
+      auto &buffer = buffers.at(depth++);
+      detail::SearchAccess::push(search, *move, buffer);
+      CHECK(buffer.data() == parent.data());
+      CHECK(buffer.size() == parent.size());
+      check_search_state(search, normal);
+    }
+    while (depth != 0) {
+      auto &buffer = buffers.at(--depth);
+      const auto *const parent_data = buffer.data();
+      detail::SearchAccess::pop(search, buffer);
+      CHECK(search.legal_moves().data() == parent_data);
+      REQUIRE(normal.undo());
+      check_search_state(search, normal);
+    }
+    check_search_state(search, root);
+  }
+}
+
+TEST_CASE("探索用着手と巻き戻しは成駒取り・駒打ち・手数制限で通常の履歴と一致する") {
+  verify_search_line(Game{Position::initial(), 5}, {"7g7f", "3c3d", "8h2b+", "3a2b", "B*5e"});
+  verify_search_line(Game{parse_position("8k/9/7KG/9/9/9/9/9/9 b - 1"), 1}, {"1c1b"});
+  verify_search_line(Game{parse_position("4K4/PPPPPPPPP/4G4/9/9/9/9/9/4k4 w 2RB3P 1")}, {"5i6i"});
+}
+
+TEST_CASE("探索用着手は実戦の履歴を含めて千日手と連続王手の千日手を判定する") {
+  Game repetition{parse_position("4k4/9/9/9/9/9/9/9/4K4 b - 1")};
+  Game perpetual{parse_position("4k4/9/9/9/9/9/4r4/9/4K4 b - 1")};
+  for (int i = 0; i < 2; ++i) {
+    play_cycle(repetition, {"5i6i", "5a6a", "6i5i", "6a5a"});
+    play_cycle(perpetual, {"5i4i", "5g4g", "4i5i", "4g5g"});
+  }
+  verify_search_line(repetition, {"5i6i", "5a6a", "6i5i", "6a5a"});
+  verify_search_line(perpetual, {"5i4i", "5g4g", "4i5i", "4g5g"});
 }
 } // namespace
 } // namespace chinpansy

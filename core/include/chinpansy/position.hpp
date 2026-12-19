@@ -38,6 +38,8 @@ private:
   Position() = default;
   friend class Game;
   friend struct detail::MoveAccess;
+  // 合法手を書き込み、手番側が王手を受けているかも同時に返す。
+  bool generate_legal_moves(std::vector<Move> &moves) const;
   void make_move(Move move);
   void unmake_move(Move move);
   void replace(Square sq, Piece piece);

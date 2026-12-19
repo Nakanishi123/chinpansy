@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace chinpansy {
 namespace {
@@ -58,7 +59,8 @@ std::expected<void, std::string> Game::play(Move move) {
   if (!std::ranges::contains(moves_, move)) {
     return std::unexpected("合法手ではありません");
   }
-  play_legal(move);
+  std::vector<Move> scratch;
+  play_legal(move, scratch);
   return {};
 }
 
@@ -70,21 +72,22 @@ std::expected<void, std::string> Game::play(std::string_view usi) {
   if (found == moves_.end()) {
     return std::unexpected("合法なUSI指し手ではありません");
   }
-  play_legal(*found);
+  std::vector<Move> scratch;
+  play_legal(*found, scratch);
   return {};
 }
 
-void Game::play_legal(Move move) {
+void Game::play_legal(Move move, std::vector<Move> &scratch) {
   history_.push_back({.hash_before = position_.hash(), .move = move, .gave_check = false});
   position_.make_move(move);
   try {
-    history_.back().gave_check = position_.in_check(position_.turn());
-    moves_ = position_.legal_moves();
+    history_.back().gave_check = position_.generate_legal_moves(scratch);
   } catch (...) {
     position_.unmake_move(move);
     history_.pop_back();
     throw;
   }
+  moves_.swap(scratch);
   result_ = adjudicate();
 }
 
@@ -96,17 +99,25 @@ bool Game::undo() {
   if (history_.empty()) {
     return false;
   }
+  undo_legal(nullptr);
+  return true;
+}
+
+void Game::undo_legal(std::vector<Move> *saved_moves) {
   const auto move = history_.back().move;
   position_.unmake_move(move);
-  try {
-    moves_ = position_.legal_moves();
-  } catch (...) {
-    position_.make_move(move);
-    throw;
+  if (saved_moves != nullptr) {
+    moves_.swap(*saved_moves);
+  } else {
+    try {
+      moves_ = position_.legal_moves();
+    } catch (...) {
+      position_.make_move(move);
+      throw;
+    }
   }
   history_.pop_back();
   result_.reset();
-  return true;
 }
 
 std::optional<Result> Game::adjudicate() const {
@@ -127,7 +138,14 @@ std::optional<Result> Game::adjudicate() const {
 std::optional<Result> Game::repetition() const {
   // 現局面を含めて4回。候補が揃ったときだけ逆再生し、ハッシュ衝突を除外する。
   const auto key = position_.hash();
-  if (std::ranges::count(history_, key, &Entry::hash_before) < 3) {
+  // 手番が同じ履歴に限って調べる。衝突があっても後段で盤面と持駒を照合する。
+  int candidates = 0;
+  for (auto i = history_.size(); i >= 2 && candidates < 3; i -= 2) {
+    if (history_.at(i - 2).hash_before == key) {
+      ++candidates;
+    }
+  }
+  if (candidates < 3) {
     return std::nullopt;
   }
   auto previous = position_;

@@ -14,6 +14,10 @@
 
 namespace chinpansy {
 
+namespace detail {
+struct SearchAccess;
+}
+
 enum class Reason : std::uint8_t {
   Checkmate,
   NoLegalMoves,
@@ -56,7 +60,9 @@ private:
     bool gave_check;
   };
 
-  void play_legal(Move move);
+  friend struct detail::SearchAccess;
+  void play_legal(Move move, std::vector<Move> &scratch);
+  void undo_legal(std::vector<Move> *saved_moves);
   [[nodiscard]] std::optional<Result> adjudicate() const;
   [[nodiscard]] std::optional<Result> repetition() const;
 
