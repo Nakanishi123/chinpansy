@@ -2,6 +2,7 @@
 
 ゲームへの組み込みを目的とした、C++23の独立実装の将棋エンジンです。
 v0.1.0 では将棋のルール、対局履歴、先読みしない初心者向けCPU、比較用ランダムCPUを使えます。
+この開発版（USI名 `0.1.0+11mini`）では、任意で[つようら王11miniと探索](docs/11mini.md)も利用できます。
 エンジン本体の依存は標準ライブラリのみです。ライセンスは [MPL-2.0](LICENSE) です。
 
 ## 対局する
@@ -20,7 +21,9 @@ USI対応の将棋GUIでエンジンの新規登録を開き、Linuxでは
 
 - **Policy = Beginner**（既定）: Lv.1の初期案。先を読まず、前進や駒取りなどの行動を選びます。
 - **Policy = Random**: 全合法手から一様に選びます。棋力比較用です。
-- **Seed = 0**（既定）: 対局ごとに自動で決定。1～2147483647なら対局ごとに指定したシードから開始します。
+- **Policy = Mini**: `just mini-test` で重みを取得・検証してから、GUIの **EvalDir** に
+  リポジトリ直下の `build/eval` の絶対パスを指定します。既定では重みを読み込みません。
+- **Seed = 0**（既定）: 対局ごとに自動で決定。1～2147483647なら対局ごとに指定したシードから開始します。Miniでは使いません。
 
 動作確認例です。最後の応答は `bestmove 9g9f` になります。
 
@@ -41,10 +44,11 @@ USI
 入玉宣言可能なら `bestmove win`、指せる手がない場合や局面未設定なら `bestmove resign` です。
 千日手や時間切れの裁定はGUI側でも行ってください。
 
-通常の `go` は即答します。時間・深さ・ノード数で棋力は変わりません。
+BeginnerとRandomは通常の `go` に即答します。Miniでは `go movetime 100`、`go depth 3`、
+`go nodes 10000`、持ち時間と秒読みなどの制限を指定できます。
 `go infinite` は `stop`、`go ponder` は `stop` または `ponderhit` まで応答を保留します。
-`gameover` と `quit` に対応しています。詰将棋探索、評価値・読み筋表示、独自NN、
-残りのCPU（駒得・手作り評価・NN）と10段階の調整は後続版の対象です。
+`gameover` と `quit` に対応しています。詰将棋専用探索、独自学習モデル、
+駒得・手作り評価のCPUと10段階の調整は後続版の対象です。
 
 ## C++から組み込む
 
@@ -96,6 +100,8 @@ LLVMのclang-format、clang-tidy、run-clang-tidyは別途必要です。初回�
 | `just perft 5` / `just bench` | 初期局面の手順数と速度（Release / RelWithDebInfo） |
 | `just selfplay 5` | 先後交換で5組10局。組数は1～5。棋譜と集計を標準出力に出す |
 | `just build native` | GCC・Clangで開発機向けに最適化。配布には使わない |
+| `just mini` / `just mini-test` | 11miniの取得・ハッシュ検証 / 実データを含むReleaseテスト |
+| `just mini-wasm` | WASMで11miniを読み込み、既知の評価値と1手詰めを検証 |
 | `just wasm` | Emscriptenでビルドし、Node.jsでPerftとネイティブ版との棋譜一致を検証 |
 
 WASM検証では [公式SDK](https://emscripten.org/docs/getting_started/downloads.html) の
@@ -104,4 +110,5 @@ WASM検証では [公式SDK](https://emscripten.org/docs/getting_started/downloa
 
 - [盤面表現・採用ルール・初心者CPU](docs/architecture.md)
 - [検証条件、計測結果、プレイテストの進め方](docs/validation.md)
+- [11miniの設定・やねうら王との比較結果・再現手順](docs/11mini.md)
 - [出典と外部依存](docs/references.md)
