@@ -16,3 +16,9 @@ if(EMSCRIPTEN)
   target_link_options(mini-bench PRIVATE -sENVIRONMENT=node -sNODERAWFS=1
     -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2097152)
 endif()
+
+if(NOT EMSCRIPTEN)
+  add_executable(search-bench search-bench.cpp)
+  target_link_libraries(search-bench PRIVATE chinpansy::chinpansy)
+  target_include_directories(search-bench PRIVATE ../usi)
+endif()

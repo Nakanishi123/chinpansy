@@ -91,7 +91,7 @@ class Engine:
             if line.startswith("option name "):
                 available.add(line[12:].partition(" type ")[0])
         required = set(extra)
-        if self.label == "reference":
+        if "Policy" not in extra:
             required.update(("Threads", "USI_Hash", "USI_OwnBook", "FV_SCALE"))
         if missing := required - available:
             raise RuntimeError(f"{name}: 未対応の設定: {sorted(missing)}")
@@ -241,7 +241,7 @@ def compare(args, report):
             stack.callback(engine.close)
             engines[label] = engine
             extra = {"EvalDir": str(args.eval_dir)}
-            if label == "ours":
+            if label == "ours" or args.reference_mini:
                 extra["Policy"] = "Mini"
             report["engines"][label] = engine.configure(extra)
         if args.eval_games:
@@ -276,6 +276,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ours", required=True)
     parser.add_argument("--reference", required=True)
+    parser.add_argument("--reference-mini", action="store_true", help="比較対象もChinpansyのMiniで実行")
     parser.add_argument("--eval-dir", required=True, type=Path)
     parser.add_argument("--eval-games", type=Path, help="selfplay 2 の出力から各手の内部評価値を照合")
     parser.add_argument("--ms", type=int, default=100)

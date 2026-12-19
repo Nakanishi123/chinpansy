@@ -18,7 +18,9 @@ Chinpansyの独自コードは [MPL-2.0](../LICENSE)。本体に外部将棋エ�
   [MIT](https://github.com/doctest/doctest/blob/v2.5.3/LICENSE.txt)。
   テスト構成時にのみCMakeが取得し、SHA-256を確認。ライブラリ・USIにはリンクしない。
 - [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html)：
-  WASMビルドとNode.jsによる早期の互換性試験に使用。
+  WASMビルドとNode.jsによる早期の互換性試験に使用。オプションの
+  [WASM専用内積](../platform/mini_wasm.cpp)にはSDKの `wasm_simd128.h` の組み込み命令を使用。
+  [標準C++の実装](../core/src/mini.cpp)はこのヘッダーに依存しない。
 - [cshogi 1.3.4](https://pypi.org/project/cshogi/1.3.4/)：
   [GPL-3.0](https://github.com/TadaoYamaoka/cshogi#ライセンス)。
   外部の照合環境で配布バイナリの公開APIだけを使用。エンジンとはプロセスを分離し、
@@ -40,5 +42,8 @@ Chinpansyの独自コードは [MPL-2.0](../LICENSE)。本体に外部将棋エ�
   （[MIT](ahoshogi-LICENSE.txt)、ローカルの同コミットで確認）を形式・特徴番号・推論演算の照合資料とした。
   本体はC++23で実装し、Rustコードの組み込み、外部推論ライブラリのリンクはない。
 - 探索は一般的なNegamax、αβ法、反復深化、PVS、静止探索、置換表を独立に実装した。
+  高速化には履歴・キラー手、静的交換評価（SEE）、探索窓の絞り込み、遅い手の削減（LMR）・
+  枝刈り、浅い節点の静的評価による枝刈りを使用。閾値は本プロジェクトの試験用に設定し、
+  [機能別に計測](search-performance.md)した。
   比較には外部のやねうら王SFNN版（GPLv3）のビルド済みWASMを別プロセスで実行し、
   USIで入出力した。GPLエンジンのソース、探索パラメータ、ヘッダーは参照・利用していない。

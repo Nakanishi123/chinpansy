@@ -3,7 +3,8 @@
 ゲームへの組み込みを目的とした、C++23の独立実装の将棋エンジンです。
 v0.1.0 では将棋のルール、対局履歴、先読みしない初心者向けCPU、比較用ランダムCPUを使えます。
 この開発版（USI名 `0.1.0+11mini`）では、任意で[つようら王11miniと探索](docs/11mini.md)も利用できます。
-エンジン本体の依存は標準ライブラリのみです。ライセンスは [MPL-2.0](LICENSE) です。
+エンジン本体は標準ライブラリのみで動作します。WASMプリセットではSDKのSIMD命令も使用します。
+ライセンスは [MPL-2.0](LICENSE) です。
 
 ## 対局する
 
@@ -102,6 +103,8 @@ LLVMのclang-format、clang-tidy、run-clang-tidyは別途必要です。初回�
 | `just build native` | GCC・Clangで開発機向けに最適化。配布には使わない |
 | `just mini` / `just mini-test` | 11miniの取得・ハッシュ検証 / 実データを含むReleaseテスト |
 | `just mini-wasm` | WASMで11miniを読み込み、既知の評価値と1手詰めを検証 |
+| `just tidy-wasm` | WASM専用のSIMD実装を静的解析 |
+| `just search-bench` | 固定10局面で探索の各機能を個別に切り替え、ノード数・所要時間などをCSVに出力 |
 | `just wasm` | Emscriptenでビルドし、Node.jsでPerftとネイティブ版との棋譜一致を検証 |
 
 WASM検証では [公式SDK](https://emscripten.org/docs/getting_started/downloads.html) の
@@ -110,5 +113,6 @@ WASM検証では [公式SDK](https://emscripten.org/docs/getting_started/downloa
 
 - [盤面表現・採用ルール・初心者CPU](docs/architecture.md)
 - [検証条件、計測結果、プレイテストの進め方](docs/validation.md)
-- [11miniの設定・やねうら王との比較結果・再現手順](docs/11mini.md)
+- [11miniの設定・初期の比較結果・再現手順](docs/11mini.md)
+- [探索の高速化と旧版・やねうら王との速度・対局比較](docs/search-performance.md)
 - [出典と外部依存](docs/references.md)
