@@ -50,4 +50,9 @@ if(CHINPANSY_MINI_DIR)
   target_link_libraries(mini-tests PRIVATE chinpansy::chinpansy doctest::doctest_with_main)
   # モデルの展開を1プロセスで共有する。
   add_test(NAME mini COMMAND mini-tests)
+  if(TARGET chinpansy-usi)
+    add_test(NAME mini-usi COMMAND ${CMAKE_COMMAND}
+      -DENGINE=$<TARGET_FILE:chinpansy-usi> -DEVAL_DIR=${CHINPANSY_MINI_DIR}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/mini-usi.cmake)
+  endif()
 endif()

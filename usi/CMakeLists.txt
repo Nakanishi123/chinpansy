@@ -1,3 +1,11 @@
-add_executable(chinpansy-usi main.cpp)
+add_executable(chinpansy-usi main.cpp think.cpp)
 target_link_libraries(chinpansy-usi PRIVATE chinpansy::chinpansy)
 target_compile_definitions(chinpansy-usi PRIVATE CHINPANSY_VERSION="${PROJECT_VERSION}")
+if(EMSCRIPTEN)
+  set_target_properties(chinpansy-usi PROPERTIES SUFFIX ".cjs")
+  target_link_options(chinpansy-usi PRIVATE --no-entry -sMODULARIZE=1
+    -sEXPORTED_RUNTIME_METHODS=ccall,FS -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2097152)
+else()
+  find_package(Threads REQUIRED)
+  target_link_libraries(chinpansy-usi PRIVATE Threads::Threads)
+endif()

@@ -38,3 +38,14 @@ selfplay pairs="5": release
 
 usi: release
     build/release/usi/chinpansy-usi
+
+mini:
+    cmake -P tools/fetch-mini.cmake
+
+mini-test: mini
+    cmake --preset release -DBUILD_TESTING=ON -DCHINPANSY_MINI_DIR="$PWD/build/eval"
+    cmake --build --preset release
+    ctest --preset release
+
+mini-wasm: mini wasm
+    cmake -P tests/mini-wasm.cmake
