@@ -17,14 +17,19 @@ go ponder
 isready
 ponderhit
 position sfen 8k/9/7KG/9/9/9/9/9/9 b - 1 moves 1c1b
+game_status
 go nodes 1
 position sfen 4K4/PPPPPPPPP/4G4/9/9/9/9/9/4k4 b 2RB3P 1
+game_status
 go movetime 1
 position startpos moves 7g7f 7g7f
 go
 position sfen 9/9/9/9/9/9/9/9/9 b - 1
 go
+position sfen 4k4/9/9/9/9/9/9/9/4K4 b - 1 moves 5i6i 5a6a 6i5i 6a5a 5i6i 5a6a 6i5i 6a5a 5i6i 5a6a 6i5i 6a5a
+game_status
 position startpos
+game_status
 go depth 1
 gameover win
 quit

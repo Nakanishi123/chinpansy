@@ -7,9 +7,10 @@ execute_process(
 )
 # 固定シードで棋譜の再構築と対局ごとの乱数初期化も検証する。
 # 無制限・先読み中は isready の応答が bestmove よりも先に来る。
-set(expected "id name Chinpansy ${VERSION}
+set(expected "id name Chinpansy ${VERSION}+11mini
 id author Chinpansy contributors
-option name Policy type combo default Beginner var Beginner var Random
+option name Policy type combo default Beginner var Beginner var Random var Mini
+option name EvalDir type string default eval
 option name Seed type spin default 0 min 0 max 2147483647
 usiok
 readyok
@@ -18,12 +19,16 @@ readyok
 bestmove 9g9f
 readyok
 bestmove 1a2a
+status black
 bestmove resign
+status declaration
 bestmove win
 info string invalid position: illegal move: 7g7f
 bestmove resign
 info string invalid position: 玉の枚数または駒の総数が不正です
 bestmove resign
+status draw
+status playing
 bestmove 4g4f
 ")
 if(NOT status STREQUAL "0" OR NOT actual STREQUAL expected)

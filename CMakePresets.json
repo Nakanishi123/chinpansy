@@ -40,7 +40,8 @@
       "inherits": "release",
       "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
       "cacheVariables": {
-        "CHINPANSY_BUILD_USI": false,
+        "CHINPANSY_BUILD_USI": true,
+        "CHINPANSY_WASM_SIMD": true,
         "BUILD_TESTING": false
       }
     }

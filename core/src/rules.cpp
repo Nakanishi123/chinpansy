@@ -2,14 +2,13 @@
 #include "chinpansy/move.hpp"
 #include "chinpansy/position.hpp"
 #include "chinpansy/types.hpp"
-#include "move_access.hpp"
 
 #include <array>
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace chinpansy {
@@ -85,6 +84,29 @@ constexpr std::optional<Square> advance(Square from, Direction direction) {
   return square(file, rank);
 }
 
+// 各マスから一歩進む先をコンパイル時に生成する。飛び駒は同じ方向を繰り返し引く。
+using Neighbors = std::array<std::optional<Square>, directions.size()>;
+consteval auto make_neighbors() {
+  std::array<std::array<Neighbors, 81>, 2> table{};
+  for (const auto side : {Color::Black, Color::White}) {
+    auto &squares = table.at(std::to_underlying(side));
+    for (std::size_t sq = 0; sq < squares.size(); ++sq) {
+      for (std::size_t index = 0; index < directions.size(); ++index) {
+        squares.at(sq).at(index) = advance(static_cast<Square>(sq), oriented(index, side));
+      }
+    }
+  }
+  return table;
+}
+
+constexpr auto neighbors = make_neighbors();
+
+std::optional<Square> step(Square from, Color side, std::size_t index) {
+  return neighbors.at(std::to_underlying(side)).at(std::to_underlying(from)).at(index);
+}
+
+using Board = std::array<Piece, 81>;
+
 struct Threats {
   bool checked = false;
   Bitboard pinned;
@@ -97,15 +119,13 @@ bool attacks_along(Kind kind, std::size_t index, bool adjacent) {
 
 // 駒の動きは左右対称なので、玉から自分の向きでたどると敵の利きを逆引きできる。
 // 味方の駒を一枚だけ挟んで飛び駒が利いている場合、その駒はピンされている。
-Threats king_threats(const Position &position, Color side, bool find_pins) {
+Threats king_threats(const Board &board, Square king, Color side, bool find_pins) {
   Threats threats;
-  const auto king = position.king(side);
   for (std::size_t index = 0; index < directions.size(); ++index) {
-    const auto direction = oriented(index, side);
-    const auto nearest = advance(king, direction);
+    const auto nearest = step(king, side, index);
     std::optional<Square> blocker;
-    for (auto to = nearest; to; to = advance(*to, direction)) {
-      const auto piece = position.at(*to);
+    for (auto to = nearest; to; to = step(*to, side, index)) {
+      const auto piece = board.at(std::to_underlying(*to));
       if (piece.kind != Kind::Empty && piece.color != side) {
         if (!attacks_along(piece.kind, index, to == nearest)) {
           break;
@@ -116,7 +136,7 @@ Threats king_threats(const Position &position, Color side, bool find_pins) {
         threats.pinned.set(*blocker);
         break;
       }
-      if (std::abs(direction.rank) == 2) {
+      if (directions.at(index).rank == -2) {
         break;
       }
       if (piece.kind == Kind::Empty) {
@@ -139,16 +159,33 @@ constexpr bool dead_end(Kind kind, int rank) {
   return (rank == 1 && (kind == Kind::Pawn || kind == Kind::Lance)) || (rank <= 2 && kind == Kind::Knight);
 }
 
-bool king_safe_after(Position &position, Move move) {
-  const auto side = position.turn();
-  detail::MoveAccess::make(position, move);
-  const bool safe = !position.in_check(side);
-  detail::MoveAccess::unmake(position, move);
-  return safe;
-}
+// 自玉の安全確認に必要なのは盤上の駒だけ。局面ハッシュや持ち駒は変更しない。
+struct MoveBoard {
+  Board board;
+  Color side;
+  Square king;
 
-void append_moves(Position &position, Square from, bool verify, std::vector<Move> &moves) {
-  const auto side = position.turn();
+  Piece &at(Square sq) {
+    return board.at(std::to_underlying(sq));
+  }
+
+  bool safe_after(std::optional<Square> from, Square to, Kind kind) {
+    if (from) {
+      at(*from) = {};
+    }
+    const auto captured = std::exchange(at(to), Piece{.kind = kind, .color = side});
+    const bool safe = !king_threats(board, kind == Kind::King ? to : king, side, false).checked;
+    at(to) = captured;
+    if (from) {
+      at(*from) = {.kind = kind, .color = side};
+    }
+    return safe;
+  }
+};
+
+// 打ち歩詰めの確認では、最初の回避手を見つけた段階で列挙を終了する。
+template <typename Accept> bool visit_moves(MoveBoard &position, Square from, bool verify, const Accept &accept) {
+  const auto side = position.side;
   const auto kind = position.at(from).kind;
   const auto reaches = motion(kind);
   for (std::size_t index = 0; index < directions.size(); ++index) {
@@ -156,63 +193,71 @@ void append_moves(Position &position, Square from, bool verify, std::vector<Move
     if (reach == Reach::None) {
       continue;
     }
-    const auto direction = oriented(index, side);
-    for (auto to = advance(from, direction); to; to = advance(*to, direction)) {
+    for (auto to = step(from, side, index); to; to = step(*to, side, index)) {
       const auto target = position.at(*to);
       if (target.kind == Kind::King || (target.kind != Kind::Empty && target.color == side)) {
         break;
       }
-      const int rank = relative_rank(*to, side);
-      const bool forced = dead_end(kind, rank);
-      const auto move = Move::normal(from, *to, forced, kind, target.kind);
-      // 成・不成で自玉への利きは変わらないため、安全確認は一度だけでよい。
-      if (!verify || king_safe_after(position, move)) {
-        moves.push_back(move);
-        if (!forced && promote(kind) != kind && (rank <= 3 || relative_rank(from, side) <= 3)) {
-          moves.push_back(Move::normal(from, *to, true, kind, target.kind));
-        }
+      if ((!verify || position.safe_after(from, *to, kind)) && accept(from, *to, kind, target.kind)) {
+        return true;
       }
       if (reach != Reach::Ray || target.kind != Kind::Empty) {
         break;
       }
     }
   }
+  return false;
 }
 
-void append_board_moves(Position &position, const Threats &threats, std::vector<Move> &moves) {
-  auto sources = position.occupied(position.turn());
+void append_board_moves(MoveBoard &position, Bitboard sources, const Threats &threats, std::vector<Move> &moves) {
+  const auto side = position.side;
   while (const auto from = sources.pop_first()) {
-    const bool verify = threats.checked || position.at(*from).kind == Kind::King || threats.pinned.test(*from);
-    append_moves(position, *from, verify, moves);
+    const bool verify = threats.checked || *from == position.king || threats.pinned.test(*from);
+    visit_moves(position, *from, verify, [&](Square source, Square to, Kind kind, Kind captured) {
+      // 成・不成で自玉への利きは変わらないため、安全確認は一度だけでよい。
+      const int rank = relative_rank(to, side);
+      const bool forced = dead_end(kind, rank);
+      moves.push_back(Move::normal(source, to, forced, kind, captured));
+      if (!forced && promote(kind) != kind && (rank <= 3 || relative_rank(source, side) <= 3)) {
+        moves.push_back(Move::normal(source, to, true, kind, captured));
+      }
+      return false;
+    });
   }
 }
 
-bool pawn_drop_mate(Position &position, Move move) {
-  const auto front = advance(move.to(), oriented(0, position.turn()));
-  if (front != position.king(opposite(position.turn()))) {
-    return false;
+bool pawn_drop_mate(const Position &position, const Board &board, Square to) {
+  // 玉の目の前の歩からの王手は合駒で防げない。盤上の駒の移動だけを調べる。
+  const auto enemy = opposite(position.turn());
+  MoveBoard reply{.board = board, .side = enemy, .king = position.king(enemy)};
+  reply.at(to) = {.kind = Kind::Pawn, .color = position.turn()};
+  auto sources = position.occupied(enemy);
+  while (const auto from = sources.pop_first()) {
+    if (visit_moves(reply, *from, true, [](Square, Square, Kind, Kind) { return true; })) {
+      return false;
+    }
   }
-  // 直前の歩からの王手は合駒で防げない。玉の移動か盤上の駒で歩を取れるかだけを調べる。
-  detail::MoveAccess::make(position, move);
-  std::vector<Move> replies;
-  append_board_moves(position, {.checked = true, .pinned = {}}, replies);
-  detail::MoveAccess::unmake(position, move);
-  return replies.empty();
+  return true;
 }
 
-void append_drops(Position &position, bool checked, std::vector<Move> &moves) {
+void append_drops(const Position &position, MoveBoard &scratch, bool checked, std::vector<Move> &moves) {
   constexpr std::array kinds{Kind::Pawn, Kind::Lance, Kind::Knight, Kind::Silver, Kind::Gold, Kind::Bishop, Kind::Rook};
   const auto side = position.turn();
   const auto friendly = position.occupied(side);
   const auto vacant = ~(friendly | position.occupied(opposite(side)));
-  std::bitset<10> pawn_files;
-  auto pawns = friendly & position.pieces(Kind::Pawn);
-  while (const auto pawn = pawns.pop_first()) {
-    pawn_files.set(static_cast<std::size_t>(file_of(*pawn)));
-  }
   for (const auto kind : kinds) {
     if (position.hand(side, kind) == 0) {
       continue;
+    }
+    std::bitset<10> pawn_files;
+    std::optional<Square> checking_drop;
+    if (kind == Kind::Pawn) {
+      auto pawns = friendly & position.pieces(Kind::Pawn);
+      while (const auto pawn = pawns.pop_first()) {
+        pawn_files.set(static_cast<std::size_t>(file_of(*pawn)));
+      }
+      const auto enemy = opposite(side);
+      checking_drop = step(position.king(enemy), enemy, 0);
     }
     auto targets = vacant;
     while (const auto to = targets.pop_first()) {
@@ -220,9 +265,9 @@ void append_drops(Position &position, bool checked, std::vector<Move> &moves) {
           (kind == Kind::Pawn && pawn_files.test(static_cast<std::size_t>(file_of(*to))))) {
         continue;
       }
-      const auto move = Move::drop(kind, *to);
-      if ((!checked || king_safe_after(position, move)) && (kind != Kind::Pawn || !pawn_drop_mate(position, move))) {
-        moves.push_back(move);
+      if ((!checked || scratch.safe_after(std::nullopt, *to, kind)) &&
+          (to != checking_drop || !pawn_drop_mate(position, scratch.board, *to))) {
+        moves.push_back(Move::drop(kind, *to));
       }
     }
   }
@@ -230,16 +275,22 @@ void append_drops(Position &position, bool checked, std::vector<Move> &moves) {
 } // namespace
 
 bool Position::in_check(Color color) const {
-  return king_threats(*this, color, false).checked;
+  return king_threats(board_, king(color), color, false).checked;
+}
+
+bool Position::generate_legal_moves(std::vector<Move> &moves) const {
+  MoveBoard scratch{.board = board_, .side = turn_, .king = king(turn_)};
+  const auto threats = king_threats(scratch.board, scratch.king, turn_, true);
+  moves.clear();
+  moves.reserve(64);
+  append_board_moves(scratch, occupied(turn_), threats, moves);
+  append_drops(*this, scratch, threats.checked, moves);
+  return threats.checked;
 }
 
 std::vector<Move> Position::legal_moves() const {
-  const auto threats = king_threats(*this, turn(), true);
-  Position scratch = *this;
   std::vector<Move> moves;
-  moves.reserve(64);
-  append_board_moves(scratch, threats, moves);
-  append_drops(scratch, threats.checked, moves);
+  generate_legal_moves(moves);
   return moves;
 }
 } // namespace chinpansy
