@@ -29,6 +29,13 @@ constexpr std::array variants{Variant{.name = "all", .disable = nullptr},
                               Variant{.name = "no_see", .disable = &SearchOptions::see},
                               Variant{.name = "no_exchange_pruning", .disable = &SearchOptions::prune_exchanges},
                               Variant{.name = "no_lmr", .disable = &SearchOptions::lmr},
+                              Variant{.name = "fixed_lmr", .disable = &SearchOptions::adaptive_lmr},
+                              Variant{.name = "no_null", .disable = &SearchOptions::null_move},
+                              Variant{.name = "no_continuation", .disable = &SearchOptions::continuation},
+                              Variant{.name = "full_generation", .disable = &SearchOptions::tactical_generation},
+                              Variant{.name = "no_delta", .disable = &SearchOptions::delta_pruning},
+                              Variant{.name = "no_mate", .disable = &SearchOptions::mate_search},
+                              Variant{.name = "no_extension", .disable = &SearchOptions::check_extension},
                               Variant{.name = "no_aspiration", .disable = &SearchOptions::aspiration},
                               Variant{.name = "no_futility", .disable = &SearchOptions::futility},
                               Variant{.name = "no_late_pruning", .disable = &SearchOptions::late_pruning}};
@@ -48,7 +55,9 @@ void measure(Searcher &searcher, const Game &game, std::size_t index, Variant va
             << ',' << result.score << ',' << result.nodes << ',' << stats.qnodes << ',' << stats.evaluations << ','
             << stats.cached_evaluations << ',' << stats.table_cutoffs << ',' << stats.reductions << ','
             << stats.researches << ',' << stats.exchange_prunes << ',' << stats.futility_prunes << ','
-            << stats.late_prunes << ',' << stats.aspiration_retries << ','
+            << stats.late_prunes << ',' << stats.aspiration_retries << ',' << stats.reduced_plies << ','
+            << stats.null_searches << ',' << stats.null_cutoffs << ',' << stats.delta_prunes << ','
+            << stats.check_extensions << ',' << stats.mate_nodes << ','
             << std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count() << '\n';
 }
 } // namespace
@@ -67,7 +76,8 @@ int main(int argc, char **argv) {
   Searcher searcher(*model);
   std::size_t index = 0;
   std::cout << "position,variant,depth,move,score,nodes,qnodes,eval,eval_hits,tt_cuts,lmr,researches,"
-               "see_cuts,futility_cuts,late_cuts,retries,time_us\n";
+               "see_cuts,futility_cuts,late_cuts,retries,reduced_plies,null_searches,null_cuts,delta_cuts,"
+               "extensions,mate_nodes,time_us\n";
   for (std::string line; std::getline(std::cin, line);) {
     ++index;
     Game game;

@@ -9,6 +9,7 @@
 #include "chinpansy/policy.hpp"
 #include "chinpansy/position.hpp"
 #include "chinpansy/types.hpp"
+#include <array>
 #include <charconv>
 #include <cstdint>
 #include <expected>
@@ -17,6 +18,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -25,14 +27,38 @@ using chinpansy::Game;
 using chinpansy::Player;
 using chinpansy::Policy;
 using chinpansy::Position;
+using chinpansy::SearchTuning;
+
+struct Spin {
+  std::string_view name;
+  std::uint16_t SearchTuning::*field;
+  std::uint16_t minimum;
+  std::uint16_t maximum;
+};
+
+// 公開する範囲と入力検証は同じ定義を使う。
+constexpr std::array settings{
+    Spin{.name = "LMRHistory", .field = &SearchTuning::lmr_history, .minimum = 1, .maximum = 18000},
+    Spin{.name = "NullReduction", .field = &SearchTuning::null_reduction, .minimum = 0, .maximum = 4},
+    Spin{.name = "ContinuationPercent", .field = &SearchTuning::continuation_percent, .minimum = 0, .maximum = 100},
+    Spin{.name = "DeltaMargin", .field = &SearchTuning::delta_margin, .minimum = 0, .maximum = 2000},
+    Spin{.name = "CheckExtensions", .field = &SearchTuning::check_extensions, .minimum = 0, .maximum = 4},
+    Spin{.name = "MateNodes", .field = &SearchTuning::mate_nodes, .minimum = 0, .maximum = 65535}};
 
 void identify() {
-  usi::send("id name Chinpansy " CHINPANSY_VERSION "+11mini\n"
-            "id author Chinpansy contributors\n"
-            "option name Policy type combo default Beginner var Beginner var Random var Mini\n"
-            "option name EvalDir type string default eval\n"
-            "option name Seed type spin default 0 min 0 max 2147483647\n"
-            "usiok");
+  std::ostringstream reply;
+  reply << "id name Chinpansy " CHINPANSY_VERSION "+11mini\n"
+           "id author Chinpansy contributors\n"
+           "option name Policy type combo default Beginner var Beginner var Random var Mini\n"
+           "option name EvalDir type string default eval\n"
+           "option name Seed type spin default 0 min 0 max 2147483647\n";
+  const SearchTuning defaults;
+  for (const auto &setting : settings) {
+    reply << "option name " << setting.name << " type spin default " << defaults.*setting.field << " min "
+          << setting.minimum << " max " << setting.maximum << '\n';
+  }
+  reply << "usiok";
+  usi::send(reply.str());
 }
 
 std::expected<Position, std::string> start_position(std::istream &input) {
@@ -78,8 +104,9 @@ struct Options {
   bool mini = false;
   std::string directory = "eval";
   std::uint32_t seed = 0;
+  SearchTuning tuning{};
 
-  bool set(std::istream &input) {
+  bool set(std::istream &input, Player &player) {
     std::string name_tag;
     std::string name;
     std::string value_tag;
@@ -95,6 +122,7 @@ struct Options {
     if (name == "Policy" && (value == "Beginner" || value == "Random" || value == "Mini")) {
       mini = value == "Mini";
       policy = value == "Beginner" ? Policy::Beginner : Policy::Random;
+      player = make_player();
       return true;
     }
     if (name == "Seed") {
@@ -102,6 +130,19 @@ struct Options {
       const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), parsed);
       if (error == std::errc{} && end == value.data() + value.size() && parsed <= 2147483647U) {
         seed = parsed;
+        player = make_player();
+        return true;
+      }
+    }
+    for (const auto &setting : settings) {
+      if (name == setting.name) {
+        std::uint16_t number = 0;
+        const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
+        if (error != std::errc{} || end != value.data() + value.size() || number < setting.minimum ||
+            number > setting.maximum) {
+          return false;
+        }
+        tuning.*setting.field = number;
         return true;
       }
     }
@@ -130,11 +171,10 @@ public:
     } else if (command == "setoption") {
       thinking_.finish(false);
       const auto directory = options_.directory;
-      if (options_.set(input)) {
+      if (options_.set(input, player_)) {
         if (!options_.mini || directory != options_.directory) {
           searcher_.reset();
         }
-        player_ = options_.make_player();
       } else {
         usi::send("info string invalid option");
       }
@@ -211,7 +251,8 @@ private:
   }
 
   void go(std::istream &input) {
-    const auto request = usi::request(input, game_ ? &*game_ : nullptr);
+    auto request = usi::request(input, game_ ? &*game_ : nullptr);
+    request.limits.options.tuning = options_.tuning;
     if (request.mate) {
       usi::send("checkmate notimplemented");
       return;
