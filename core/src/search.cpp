@@ -2,9 +2,11 @@
 #include "chinpansy/game.hpp"
 #include "chinpansy/mini.hpp"
 #include "chinpansy/move.hpp"
+#include "mate.hpp"
 #include "move_order.hpp"
 #include "search_access.hpp"
 #include "search_table.hpp"
+#include "selectivity.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -71,15 +73,6 @@ struct Outcome {
   std::optional<Move> move;
 };
 
-// 遅い静かな手だけを浅く読む。王手を掛ける手は着手後に除外する。
-int reduction(Node node, std::size_t index, const Candidate &candidate, bool checked) {
-  if (node.depth < 3 || index < 3 || checked || detail::tactical(candidate.move) || candidate.priority >= 20000) {
-    return 0;
-  }
-  const int extra = (index >= 10 && node.depth >= 4 ? 1 : 0) + (index >= 22 && node.depth >= 6 ? 1 : 0);
-  return std::min(node.depth - 2, 1 + extra);
-}
-
 class Search {
 public:
   Search(const Game &game, const Mini &model, Limits limits, const std::atomic_bool &stop, Buffers &buffers)
@@ -94,6 +87,12 @@ public:
     buffers_.get().begin();
     limits_.ply_limit = std::clamp(limits_.ply_limit, 1, max_ply);
     const int max_depth = std::clamp(limits_.depth, 1, std::min(limits_.ply_limit, max_ply - 1));
+    if (const auto mate = probe_mate(max_depth)) {
+      result_.move = mate->move;
+      result_.score = win - mate->plies;
+      result_.depth = mate->plies;
+      return result_;
+    }
     for (int depth = 1; depth <= max_depth; ++depth) {
       const auto score = iteration(depth);
       if (!score) {
@@ -110,6 +109,25 @@ public:
   }
 
 private:
+  std::optional<detail::Mate> probe_mate(int depth) {
+    // 最初の反復が始まる前に予算を使い切らない。証明に失敗しても不詰みとはみなさない。
+    const std::uint64_t cap = limits_.options.tuning.mate_nodes;
+    const auto budget = limits_.nodes == 0 ? cap : std::min(cap, limits_.nodes / 10);
+    if (!limits_.options.mate_search || budget == 0 || interrupted()) {
+      return std::nullopt;
+    }
+    return detail::find_mate(game_, depth, [&] {
+      if (result_.stats.mate_nodes >= budget || interrupted() ||
+          (limits_.time.count() != 0 &&
+           std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start_) >= limits_.time / 10)) {
+        return false;
+      }
+      ++result_.nodes;
+      ++result_.stats.mate_nodes;
+      return true;
+    });
+  }
+
   [[nodiscard]] bool interrupted() const {
     if (stop_.get().load(std::memory_order_relaxed) || (limits_.nodes != 0 && result_.nodes >= limits_.nodes)) {
       return true;
@@ -141,6 +159,7 @@ private:
     const Window scout{.alpha = full.beta - 1, .beta = full.beta};
     if (branch.reduction > 0 && !SearchAccess::in_check(game_)) {
       ++result_.stats.reductions;
+      result_.stats.reduced_plies += static_cast<std::uint64_t>(branch.reduction);
       auto shallow = next;
       shallow.depth -= branch.reduction;
       const auto reduced = visit(shallow, scout);
@@ -156,6 +175,14 @@ private:
         return score;
       }
     }
+    // 通常探索で回避が一手に限られる王手だけを延長する。試し読みや静止探索では延長しない。
+    if (!full.narrow() && limits_.options.check_extension && next.depth >= 0 &&
+        std::cmp_less(next.extensions, limits_.options.tuning.check_extensions) && next.ply < limits_.ply_limit &&
+        SearchAccess::in_check(game_) && game_.legal_moves().size() == 1) {
+      ++next.depth;
+      ++next.extensions;
+      ++result_.stats.check_extensions;
+    }
     return visit(next, full);
   }
 
@@ -165,9 +192,11 @@ private:
     }
     auto &saved = frame(parent).saved;
     evaluator_.update(game_.position(), branch.move, false);
-    SearchAccess::push(game_, branch.move, saved);
-    const Node next{
-        .depth = parent.depth - 1, .ply = parent.ply + 1, .path = std::rotl(parent.path, 11) ^ game_.position().hash()};
+    SearchAccess::push(game_, branch.move, saved, limits_.options.tactical_generation && parent.depth <= 1);
+    Node next = parent;
+    --next.depth;
+    ++next.ply;
+    next.path = std::rotl(parent.path, 11) ^ game_.position().hash();
     const auto value = descend(next, {.alpha = -window.beta, .beta = -window.alpha}, branch);
     SearchAccess::pop(game_, saved);
     evaluator_.update(game_.position(), branch.move, true);
@@ -191,10 +220,10 @@ private:
     if (outcome.move && node.ply == 0) {
       best_ = outcome.move;
     }
-    if (!limits_.options.table) {
+    if (!limits_.options.table || node.artificial) {
       return;
     }
-    entry.path = node.path;
+    entry.path = node.scope();
     entry.depth = static_cast<std::int8_t>(node.depth);
     entry.score = detail::adjust_distance(outcome.score, node.ply);
     entry.bound = detail::classify(outcome.score, original);
@@ -229,7 +258,7 @@ private:
     const auto key = game_.position().hash();
     auto &table = buffers_.get().table;
     Entry entry{.key = key};
-    if (limits_.options.table) {
+    if (limits_.options.table && !node.artificial) {
       entry = table.lookup(key);
       if (const auto score = entry.cutoff(node, window, table.generation())) {
         ++result_.stats.table_cutoffs;
@@ -257,10 +286,42 @@ private:
     } else if (can_prune(node, window, checked) && evaluate(entry) >= window.beta + (180 * node.depth)) {
       ++result_.stats.futility_prunes;
       return Outcome{.score = window.beta, .move = std::nullopt};
+    } else if (can_try_null(node, window, checked) && evaluate(entry) >= window.beta && SearchAccess::can_pass(game_)) {
+      const auto score_after_pass = null_probe(node, window);
+      if (!score_after_pass) {
+        return std::nullopt;
+      }
+      if (*score_after_pass >= window.beta && *score_after_pass <= eval_limit) {
+        ++result_.stats.null_cutoffs;
+        return Outcome{.score = window.beta, .move = std::nullopt};
+      }
     }
     auto &current = frame(node);
     buffers_.get().order.prepare(game_, current, entry.move, quiet, limits_.options);
     return expand(node, window, score, checked);
+  }
+
+  [[nodiscard]] bool can_try_null(Node node, Window window, bool checked) const {
+    return limits_.options.null_move && limits_.options.tuning.null_reduction != 0 && !node.artificial && !checked &&
+           node.ply > 0 && node.depth >= 3 && window.narrow() && std::abs(window.alpha) < eval_limit &&
+           std::abs(window.beta) < eval_limit;
+  }
+
+  std::optional<int> null_probe(Node node, Window window) {
+    // 手番を渡してもβ以上なら枝を切る。両視点の特徴量は手番以外の局面が同じなので共用できる。
+    // 仮想の枝は実戦履歴、置換表、履歴学習から切り離し、二度目のパスを許さない。
+    ++result_.stats.null_searches;
+    auto original = std::exchange(game_, SearchAccess::passed(game_));
+    node.artificial = true;
+    const int reduction = limits_.options.tuning.null_reduction + (node.depth / 5);
+    node.depth = std::max(0, node.depth - 1 - reduction);
+    ++node.ply;
+    const auto value = visit(node, {.alpha = -window.beta, .beta = -window.alpha});
+    game_ = std::move(original);
+    if (!value) {
+      return std::nullopt;
+    }
+    return -*value;
   }
 
   [[nodiscard]] bool can_prune(Node node, Window window, bool checked) const {
@@ -279,12 +340,21 @@ private:
     return true;
   }
 
-  bool skip(Node node, bool checked, const Candidate &candidate) {
-    if (node.depth > 0 || checked || !limits_.options.prune_exchanges || !candidate.losing ||
-        candidate.move.is_promotion() || SearchAccess::gives_check(game_, candidate.move)) {
+  bool skip_exchange(Node node, bool checked, const Candidate &candidate, int stand_pat, int alpha) {
+    if (node.depth > 0 || checked || candidate.move.is_promotion()) {
       return false;
     }
-    ++result_.stats.exchange_prunes;
+    const bool losing = limits_.options.prune_exchanges && candidate.losing;
+    const bool delta =
+        limits_.options.delta_pruning && detail::below_delta(stand_pat, alpha, candidate.move, limits_.options.tuning);
+    if ((!losing && !delta) || SearchAccess::gives_check(game_, candidate.move)) {
+      return false;
+    }
+    if (losing) {
+      ++result_.stats.exchange_prunes;
+    } else {
+      ++result_.stats.delta_prunes;
+    }
     return true;
   }
 
@@ -292,17 +362,19 @@ private:
     auto &current = frame(node);
     const std::span<Candidate> moves{current.candidates};
     std::optional<Move> best;
+    const int stand_pat = score;
     for (std::size_t index = 0; index < moves.size(); ++index) {
       auto &candidate = moves[index];
-      if (skip(node, checked, candidate) ||
+      window.alpha = std::max(window.alpha, score);
+      if (skip_exchange(node, checked, candidate, stand_pat, window.alpha) ||
           (score >= -eval_limit && skip_late(node, window, checked, index, candidate))) {
         candidate.skipped = true;
         continue;
       }
-      window.alpha = std::max(window.alpha, score);
       const Branch branch{.move = candidate.move,
                           .scout = best && node.depth > 1 && !window.narrow(),
-                          .reduction = limits_.options.lmr ? reduction(node, index, candidate, checked) : 0};
+                          .reduction =
+                              detail::reduction(node, index, candidate, checked, window.narrow(), limits_.options)};
       const auto value = child(node, window, branch);
       if (!value) {
         return std::nullopt;
@@ -312,8 +384,10 @@ private:
         best = candidate.move;
       }
       if (score >= window.beta) {
-        buffers_.get().order.cutoff(
-            game_.position().turn(), node.depth, moves.first(index + 1), current, limits_.options);
+        if (!node.artificial) {
+          buffers_.get().order.cutoff(
+              game_.position().turn(), node.depth, moves.first(index + 1), current, limits_.options, game_.last_move());
+        }
         break;
       }
       // 終局判定済みなので最短でもあと一手。それより良い手はない。
@@ -348,7 +422,7 @@ const Mini &Searcher::model() const {
 }
 void Searcher::new_game() {
   storage_->buffers.table.clear();
-  storage_->buffers.order = {};
+  storage_->buffers.order.clear();
 }
 SearchResult Searcher::run(const Game &game, Limits limits, const std::atomic_bool &stop) {
   return Search(game, model(), limits, stop, storage_->buffers).run();

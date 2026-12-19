@@ -7,7 +7,10 @@
 #include "see.hpp"
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -41,11 +44,21 @@ struct Frame {
 
 class MoveOrder {
 public:
+  void clear() {
+    for (auto &side : history_) {
+      side.fill(0);
+    }
+    continuation_.fill({});
+  }
+
   void decay() {
     for (auto &side : history_) {
       for (auto &value : side) {
         value /= 2;
       }
+    }
+    for (auto &entry : continuation_) {
+      entry.score /= 2;
     }
   }
 
@@ -54,11 +67,13 @@ public:
     auto &list = frame.candidates;
     list.clear();
     list.reserve(game.legal_moves().size());
+    const auto side = game.position().turn();
+    const auto tag = options.continuation && !captures_only ? context(side, game.last_move()) : std::nullopt;
     for (const auto move : game.legal_moves()) {
       if (tactical(move)) {
         list.push_back(exchange(game.position(), move, options.see));
       } else if (!captures_only) {
-        list.push_back({.move = move, .priority = quiet(game.position().turn(), move, frame, options)});
+        list.push_back({.move = move, .priority = quiet(side, move, frame, options, tag)});
       } else {
         continue;
       }
@@ -73,23 +88,36 @@ public:
     });
   }
 
-  void cutoff(Color side, int depth, std::span<const Candidate> tried, Frame &frame, const SearchOptions &options) {
+  void cutoff(Color side,
+              int depth,
+              std::span<const Candidate> tried,
+              Frame &frame,
+              const SearchOptions &options,
+              std::optional<Move> previous = std::nullopt) {
+    if (depth <= 0 || tried.empty() || tried.back().skipped) {
+      return;
+    }
     const auto move = tried.back().move;
-    if (depth <= 0 || tactical(move)) {
+    if (tactical(move)) {
       return;
     }
     if (options.killers) {
       frame.remember(move.packed());
     }
-    if (options.history) {
-      const int bonus = std::min(2048, 32 * depth * depth);
-      reward(side, move, bonus);
-      for (const auto &earlier : tried.first(tried.size() - 1)) {
-        if (!earlier.skipped && !tactical(earlier.move)) {
-          reward(side, earlier.move, -bonus / 2);
-        }
+    const auto tag = options.continuation ? context(side, previous) : std::nullopt;
+    if (!options.history && !tag) {
+      return;
+    }
+    const int bounded_depth = std::min(depth, 8);
+    const int bonus = 32 * bounded_depth * bounded_depth;
+    for (const auto &earlier : tried.first(tried.size() - 1)) {
+      if (!earlier.skipped && !tactical(earlier.move)) {
+        // 同じ駒種で同じ升に移動する応手は、移動元が異なっても継続履歴では同一。
+        const auto penalty_tag = tag && action(earlier.move) == action(move) ? std::nullopt : tag;
+        reward(side, earlier.move, -bonus / 2, options.history, penalty_tag);
       }
     }
+    reward(side, move, bonus, options.history, tag);
   }
 
 private:
@@ -103,7 +131,34 @@ private:
     return {.move = move, .priority = group + gain + promotion + balance - (cost / 8), .losing = balance < 0};
   }
 
-  [[nodiscard]] int quiet(Color side, Move move, const Frame &frame, const SearchOptions &options) const {
+  using Tag = std::optional<std::uint16_t>;
+  struct Continuation {
+    std::uint16_t tag{};
+    std::int16_t score{};
+  };
+
+  // 直前手も応手も着手後の駒種と着地点で区別する。
+  static constexpr std::size_t action_count = std::size_t{15} * 81;
+  static constexpr std::size_t slots = 1U << 14U;
+
+  static std::uint16_t action(Move move) {
+    const auto kind = move.is_promotion() ? promote(move.moving()) : move.moving();
+    return static_cast<std::uint16_t>((std::to_underlying(kind) * 81) + std::to_underlying(move.to()));
+  }
+
+  static Tag context(Color side, std::optional<Move> previous) {
+    if (!previous) {
+      return std::nullopt;
+    }
+    return static_cast<std::uint16_t>((std::to_underlying(side) * action_count) + action(*previous));
+  }
+
+  // 同一タグ内では応手の索引は必ず異なる。他の直前手との衝突はタグで見分ける。
+  static std::size_t slot(std::uint16_t tag, Move move) {
+    return ((tag * action_count) + action(move)) % slots;
+  }
+
+  [[nodiscard]] int quiet(Color side, Move move, const Frame &frame, const SearchOptions &options, Tag tag) const {
     const auto packed = move.packed();
     if (options.killers && packed == frame.killers.front()) {
       return 30000;
@@ -111,15 +166,36 @@ private:
     if (options.killers && packed == frame.killers.back()) {
       return 20000;
     }
-    return options.history ? history_.at(std::to_underlying(side)).at(std::to_underlying(packed)) : 0;
+    int score = options.history ? history_.at(std::to_underlying(side)).at(std::to_underlying(packed)) : 0;
+    if (tag) {
+      const auto &entry = continuation_.at(slot(*tag, move));
+      if (entry.tag == *tag) {
+        score += (entry.score * std::min<int>(options.tuning.continuation_percent, 100)) / 100;
+      }
+    }
+    return score;
   }
 
-  void reward(Color side, Move move, int bonus) {
-    auto &value = history_.at(std::to_underlying(side)).at(std::to_underlying(move.packed()));
-    value += bonus - ((std::abs(bonus) * value) / 12000);
+  static void adjust(std::int16_t &score, int bonus, int limit) {
+    score = static_cast<std::int16_t>(score + bonus - ((std::abs(bonus) * score) / limit));
+  }
+
+  void reward(Color side, Move move, int bonus, bool history, Tag tag) {
+    if (history) {
+      adjust(history_.at(std::to_underlying(side)).at(std::to_underlying(move.packed())), bonus, 12000);
+    }
+    if (tag) {
+      auto &entry = continuation_.at(slot(*tag, move));
+      if (entry.tag != *tag) {
+        entry = {.tag = *tag};
+      }
+      adjust(entry.score, bonus, 6000);
+    }
   }
 
   // 静かな手には成りビットが立たない。移動元（駒打ちを含む）と移動先で索引する。
-  std::array<std::array<int, 1U << 14U>, 2> history_{};
+  // 通常履歴と継続履歴は各64KiB。合計の最大値18000は第2キラーより低い。
+  std::array<std::array<std::int16_t, 1U << 14U>, 2> history_{};
+  std::array<Continuation, slots> continuation_{};
 };
 } // namespace chinpansy::detail

@@ -12,7 +12,17 @@ id author Chinpansy contributors
 option name Policy type combo default Beginner var Beginner var Random var Mini
 option name EvalDir type string default eval
 option name Seed type spin default 0 min 0 max 2147483647
+option name LMRHistory type spin default 512 min 1 max 18000
+option name NullReduction type spin default 2 min 0 max 4
+option name ContinuationPercent type spin default 100 min 0 max 100
+option name DeltaMargin type spin default 180 min 0 max 2000
+option name CheckExtensions type spin default 2 min 0 max 4
+option name MateNodes type spin default 4096 min 0 max 65535
 usiok
+info string invalid option
+info string invalid option
+info string invalid option
+info string invalid option
 readyok
 bestmove 9g9f
 readyok

@@ -1,4 +1,10 @@
 usi
+setoption name LMRHistory value 0
+setoption name NullReduction value -1
+setoption name CheckExtensions value 5
+setoption name MateNodes value 65000x
+setoption name DeltaMargin value 0
+setoption name ContinuationPercent value 100
 isready
 setoption name Seed value 42
 setoption name Policy value Beginner

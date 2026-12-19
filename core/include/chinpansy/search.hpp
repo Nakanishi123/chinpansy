@@ -10,6 +10,17 @@
 namespace chinpansy {
 class Mini;
 
+// 再コンパイルを伴わない比較用。値は学習済みモデルの一部ではない。
+struct SearchTuning {
+  std::uint16_t lmr_history = 512;
+  std::uint16_t null_reduction = 2;
+  std::uint16_t continuation_percent = 100;
+  std::uint16_t delta_margin = 180;
+  std::uint16_t check_extensions = 2;
+  // 根の連続王手探索の上限。探索全体のノード数にも含める。
+  std::uint16_t mate_nodes = 4096;
+};
+
 // 比較実験用。無効にしても合法手生成と終局判定は変わらない。
 struct SearchOptions {
   bool table = true;
@@ -21,6 +32,14 @@ struct SearchOptions {
   bool aspiration = true;
   bool futility = true;
   bool late_pruning = true;
+  bool adaptive_lmr = true;
+  bool null_move = true;
+  bool continuation = true;
+  bool tactical_generation = true;
+  bool delta_pruning = true;
+  bool mate_search = true;
+  bool check_extension = true;
+  SearchTuning tuning{};
 };
 
 struct Limits {
@@ -43,6 +62,12 @@ struct SearchStats {
   std::uint64_t futility_prunes = 0;
   std::uint64_t aspiration_retries = 0;
   std::uint64_t late_prunes = 0;
+  std::uint64_t reduced_plies = 0;
+  std::uint64_t null_searches = 0;
+  std::uint64_t null_cutoffs = 0;
+  std::uint64_t delta_prunes = 0;
+  std::uint64_t check_extensions = 0;
+  std::uint64_t mate_nodes = 0;
 };
 
 struct SearchResult {

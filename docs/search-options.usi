@@ -1,0 +1,6 @@
+setoption name LMRHistory value 512
+setoption name NullReduction value 2
+setoption name ContinuationPercent value 100
+setoption name DeltaMargin value 180
+setoption name CheckExtensions value 2
+setoption name MateNodes value 4096

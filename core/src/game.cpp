@@ -77,11 +77,11 @@ std::expected<void, std::string> Game::play(std::string_view usi) {
   return {};
 }
 
-void Game::play_legal(Move move, std::vector<Move> &scratch) {
+void Game::play_legal(Move move, std::vector<Move> &scratch, bool tactical_only) {
   history_.push_back({.hash_before = position_.hash(), .move = move, .gave_check = false});
   position_.make_move(move);
   try {
-    history_.back().gave_check = position_.generate_legal_moves(scratch);
+    history_.back().gave_check = position_.generate_legal_moves(scratch, tactical_only);
   } catch (...) {
     position_.unmake_move(move);
     history_.pop_back();
