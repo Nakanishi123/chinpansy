@@ -19,16 +19,22 @@ tidy:
     run-clang-tidy -p build/debug -j 4 -quiet -header-filter='/(core|usi|tests|tools)/' '^(?!.*[/]build[/]).*\.cpp$'
 
 format:
-    find core tests tools \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format -i {} +
+    find core usi tests tools \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format -i {} +
 
 format-check:
-    find core tests tools \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format --dry-run --Werror {} +
+    find core usi tests tools \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format --dry-run --Werror {} +
 
 perft depth="4": release
     build/release/tools/perft {{depth}}
 
-wasm: (build "wasm")
-    node build/wasm/tools/perft.js 3
+bench: (build "benchmark")
+    build/benchmark/tools/perft 5
+
+wasm: release (build "wasm")
+    cmake -P tests/wasm.cmake
 
 selfplay pairs="5": release
     build/release/tools/selfplay {{pairs}}
+
+usi: release
+    build/release/usi/chinpansy-usi

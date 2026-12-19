@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 project(chinpansy VERSION 0.1.0 DESCRIPTION "C++23 将棋エンジン" LANGUAGES CXX)
 
+option(CHINPANSY_BUILD_USI "USI実行ファイルを作成" ${PROJECT_IS_TOP_LEVEL})
 option(CHINPANSY_BUILD_TOOLS "検証・計測用のツールを作成" ${PROJECT_IS_TOP_LEVEL})
 option(CHINPANSY_ENABLE_SANITIZERS "ASanとUBSanで検証" OFF)
 
@@ -21,6 +22,9 @@ if(CHINPANSY_ENABLE_SANITIZERS)
 endif()
 
 add_subdirectory(core)
+if(CHINPANSY_BUILD_USI)
+  add_subdirectory(usi)
+endif()
 if(CHINPANSY_BUILD_TOOLS)
   add_subdirectory(tools)
 endif()
