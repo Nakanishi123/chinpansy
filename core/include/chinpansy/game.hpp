@@ -61,7 +61,7 @@ private:
   };
 
   friend struct detail::SearchAccess;
-  void play_legal(Move move, std::vector<Move> &scratch);
+  void play_legal(Move move, std::vector<Move> &scratch, bool tactical_only = false);
   void undo_legal(std::vector<Move> *saved_moves);
   [[nodiscard]] std::optional<Result> adjudicate() const;
   [[nodiscard]] std::optional<Result> repetition() const;

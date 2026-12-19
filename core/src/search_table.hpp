@@ -17,6 +17,13 @@ struct Node {
   int depth;
   int ply;
   std::uint64_t path;
+  int extensions = 0;
+  bool artificial = false;
+
+  // 同じ着手列でも延長の残り回数が違えば、探索値の有効範囲が異なる。
+  [[nodiscard]] std::uint64_t scope() const {
+    return path ^ static_cast<std::uint64_t>(extensions);
+  }
 };
 
 struct Window {
@@ -63,7 +70,7 @@ struct Entry {
 
   [[nodiscard]] std::optional<int> cutoff(Node node, Window window, std::uint32_t current) const {
     // 手順・対局履歴・手数制限は探索値に影響する。局面だけで共有するのは静的評価と候補手のみ。
-    if (generation != current || path != node.path || node.ply == 0 || bound == Bound::None) {
+    if (generation != current || path != node.scope() || node.ply == 0 || bound == Bound::None || node.artificial) {
       return std::nullopt;
     }
     // 静止探索の残り手数が異なる値を通常探索や他の静止探索に流用しない。

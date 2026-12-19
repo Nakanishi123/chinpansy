@@ -2,6 +2,7 @@
 #include "chinpansy/move.hpp"
 #include "chinpansy/position.hpp"
 #include "chinpansy/types.hpp"
+#include "move_access.hpp"
 
 #include <array>
 #include <bitset>
@@ -209,6 +210,7 @@ template <typename Accept> bool visit_moves(MoveBoard &position, Square from, bo
   return false;
 }
 
+template <bool Tactical>
 void append_board_moves(MoveBoard &position, Bitboard sources, const Threats &threats, std::vector<Move> &moves) {
   const auto side = position.side;
   while (const auto from = sources.pop_first()) {
@@ -217,7 +219,10 @@ void append_board_moves(MoveBoard &position, Bitboard sources, const Threats &th
       // 成・不成で自玉への利きは変わらないため、安全確認は一度だけでよい。
       const int rank = relative_rank(to, side);
       const bool forced = dead_end(kind, rank);
-      moves.push_back(Move::normal(source, to, forced, kind, captured));
+      // 静止探索では駒取りと成りだけを読む。合法手なしと区別するため最初の一手は必ず残す。
+      if (!Tactical || forced || captured != Kind::Empty || moves.empty()) {
+        moves.push_back(Move::normal(source, to, forced, kind, captured));
+      }
       if (!forced && promote(kind) != kind && (rank <= 3 || relative_rank(source, side) <= 3)) {
         moves.push_back(Move::normal(source, to, true, kind, captured));
       }
@@ -226,21 +231,30 @@ void append_board_moves(MoveBoard &position, Bitboard sources, const Threats &th
   }
 }
 
+bool board_evasion(MoveBoard &reply, Bitboard sources) {
+  const auto accept = [](Square, Square, Kind, Kind) { return true; };
+  if (visit_moves(reply, reply.king, true, accept)) {
+    return true;
+  }
+  sources.reset(reply.king);
+  while (const auto from = sources.pop_first()) {
+    if (visit_moves(reply, *from, true, accept)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool pawn_drop_mate(const Position &position, const Board &board, Square to) {
   // 玉の目の前の歩からの王手は合駒で防げない。盤上の駒の移動だけを調べる。
   const auto enemy = opposite(position.turn());
   MoveBoard reply{.board = board, .side = enemy, .king = position.king(enemy)};
   reply.at(to) = {.kind = Kind::Pawn, .color = position.turn()};
-  auto sources = position.occupied(enemy);
-  while (const auto from = sources.pop_first()) {
-    if (visit_moves(reply, *from, true, [](Square, Square, Kind, Kind) { return true; })) {
-      return false;
-    }
-  }
-  return true;
+  return !board_evasion(reply, position.occupied(enemy));
 }
 
-void append_drops(const Position &position, MoveBoard &scratch, bool checked, std::vector<Move> &moves) {
+template <typename Accept>
+bool visit_drops(const Position &position, MoveBoard &scratch, bool checked, const Accept &accept) {
   constexpr std::array kinds{Kind::Pawn, Kind::Lance, Kind::Knight, Kind::Silver, Kind::Gold, Kind::Bishop, Kind::Rook};
   const auto side = position.turn();
   const auto friendly = position.occupied(side);
@@ -267,24 +281,44 @@ void append_drops(const Position &position, MoveBoard &scratch, bool checked, st
       }
       if ((!checked || scratch.safe_after(std::nullopt, *to, kind)) &&
           (to != checking_drop || !pawn_drop_mate(position, scratch.board, *to))) {
-        moves.push_back(Move::drop(kind, *to));
+        if (accept(Move::drop(kind, *to))) {
+          return true;
+        }
       }
     }
   }
+  return false;
 }
 } // namespace
+
+bool detail::MoveAccess::has_evasion(const Position &position) {
+  const auto side = position.turn();
+  MoveBoard scratch{.board = position.board_, .side = side, .king = position.king(side)};
+  return board_evasion(scratch, position.occupied(side)) ||
+         visit_drops(position, scratch, true, [](Move) { return true; });
+}
 
 bool Position::in_check(Color color) const {
   return king_threats(board_, king(color), color, false).checked;
 }
 
-bool Position::generate_legal_moves(std::vector<Move> &moves) const {
+bool Position::generate_legal_moves(std::vector<Move> &moves, bool tactical_only) const {
   MoveBoard scratch{.board = board_, .side = turn_, .king = king(turn_)};
   const auto threats = king_threats(scratch.board, scratch.king, turn_, true);
   moves.clear();
   moves.reserve(64);
-  append_board_moves(scratch, occupied(turn_), threats, moves);
-  append_drops(*this, scratch, threats.checked, moves);
+  const bool shortened = tactical_only && !threats.checked;
+  if (shortened) {
+    append_board_moves<true>(scratch, occupied(turn_), threats, moves);
+  } else {
+    append_board_moves<false>(scratch, occupied(turn_), threats, moves);
+  }
+  if (!shortened || moves.empty()) {
+    visit_drops(*this, scratch, threats.checked, [&](Move move) {
+      moves.push_back(move);
+      return shortened;
+    });
+  }
   return threats.checked;
 }
 
