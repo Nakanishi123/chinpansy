@@ -48,7 +48,9 @@ USI
 BeginnerとRandomは通常の `go` に即答します。Miniでは `go movetime 100`、`go depth 3`、
 `go nodes 10000`、持ち時間と秒読みなどの制限を指定できます。
 `go infinite` は `stop`、`go ponder` は `stop` または `ponderhit` まで応答を保留します。
-`gameover` と `quit` に対応しています。詰将棋専用探索、独自学習モデル、
+`gameover` と `quit` に対応しています。Miniの通常探索では、連続王手で5手以内の詰みも調べます。
+[探索設定の例](docs/search-options.usi)にある6項目はUSIから再コンパイルせずに変更できます。
+専用の `go mate` コマンド、独自学習モデル、
 駒得・手作り評価のCPUと10段階の調整は後続版の対象です。
 
 ## C++から組み込む
@@ -102,7 +104,7 @@ LLVMのclang-format、clang-tidy、run-clang-tidyは別途必要です。初回�
 | `just selfplay 5` | 先後交換で5組10局。組数は1～5。棋譜と集計を標準出力に出す |
 | `just build native` | GCC・Clangで開発機向けに最適化。配布には使わない |
 | `just mini` / `just mini-test` | 11miniの取得・ハッシュ検証 / 実データを含むReleaseテスト |
-| `just mini-wasm` | WASMで11miniを読み込み、既知の評価値と1手詰めを検証 |
+| `just mini-wasm` | WASMで11miniの評価値、1・3・5手詰め、通常探索を検証 |
 | `just tidy-wasm` | WASM専用のSIMD実装を静的解析 |
 | `just search-bench` | 固定10局面で探索の各機能を個別に切り替え、ノード数・所要時間などをCSVに出力 |
 | `just wasm` | Emscriptenでビルドし、Node.jsでPerftとネイティブ版との棋譜一致を検証 |
@@ -115,4 +117,5 @@ WASM検証では [公式SDK](https://emscripten.org/docs/getting_started/downloa
 - [検証条件、計測結果、プレイテストの進め方](docs/validation.md)
 - [11miniの設定・初期の比較結果・再現手順](docs/11mini.md)
 - [探索の高速化と旧版・やねうら王との速度・対局比較](docs/search-performance.md)
+- [選択探索・詰み探索の仕組み、再コンパイル不要の設定、固定局面での検証](docs/search-selectivity.md)
 - [出典と外部依存](docs/references.md)
