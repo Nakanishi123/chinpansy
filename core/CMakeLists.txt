@@ -4,6 +4,7 @@ add_library(chinpansy STATIC
   src/sfen.cpp
   src/rules.cpp
   src/game.cpp
+  src/policy.cpp
 )
 add_library(chinpansy::chinpansy ALIAS chinpansy)
 target_include_directories(chinpansy PUBLIC include)

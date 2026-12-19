@@ -29,3 +29,6 @@ perft depth="4": release
 
 wasm: (build "wasm")
     node build/wasm/tools/perft.js 3
+
+selfplay pairs="5": release
+    build/release/tools/selfplay {{pairs}}

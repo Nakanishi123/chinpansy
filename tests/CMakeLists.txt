@@ -6,7 +6,7 @@ FetchContent_Declare(doctest
 )
 FetchContent_MakeAvailable(doctest)
 
-add_executable(chinpansy-tests types.cpp position.cpp rules.cpp reference.cpp game.cpp)
+add_executable(chinpansy-tests types.cpp position.cpp rules.cpp reference.cpp game.cpp policy.cpp)
 target_compile_definitions(chinpansy-tests PRIVATE DOCTEST_CONFIG_SUPER_FAST_ASSERTS)
 target_link_libraries(chinpansy-tests PRIVATE chinpansy::chinpansy doctest::doctest_with_main)
 target_include_directories(chinpansy-tests PRIVATE ../core/src)
@@ -26,4 +26,8 @@ if(TARGET perft)
   if(CMAKE_BUILD_TYPE STREQUAL "Release")
     check_perft(5 19861490)
   endif()
+endif()
+
+if(TARGET selfplay)
+  add_test(NAME selfplay COMMAND selfplay 1)
 endif()
