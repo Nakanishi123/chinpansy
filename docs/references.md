@@ -28,3 +28,17 @@ Chinpansyの独自コードは [MPL-2.0](../LICENSE)。本体に外部将棋エ�
 一般的なBitboard、Zobristハッシュ、Perftを本プロジェクトの座標系と型で実装した。
 利き表、乱数キー、初心者の行動確率は独自に定義。将来追加するモデル、推論コード、
 学習用データの利用条件は本体と別に確認する。
+
+## つようら王11mini（オプション）
+
+- [配布元の記事](https://yaneurao.fanbox.cc/posts/12761272)・[公式告知](https://yaneuraou.yaneu.com/2026/10/14/tsuyou-11-mini-micro-released-under-mit-license/)：
+  2026-10-03版の `SFNN_ka2_4096_8_64_progress8`、`FV_SCALE=24`。
+  `nn.bin` と `progress.bin` のみ [MIT](11mini-LICENSE.txt)。
+  [取得処理](../tools/fetch-mini.cmake)でアーカイブと各ファイルのSHA-256を固定。
+  取得は任意で、重み・画像・外部エンジンの実行ファイルはリポジトリに含めない。
+- [AhoShogiのKA2形式の実装](https://github.com/Nakanishi123/ahoshogi/blob/d7e053720e0b1c05fd50456430f52182419dedf2/engine/mini/ka2.rs)
+  （[MIT](ahoshogi-LICENSE.txt)、ローカルの同コミットで確認）を形式・特徴番号・推論演算の照合資料とした。
+  本体はC++23で実装し、Rustコードの組み込み、外部推論ライブラリのリンクはない。
+- 探索は一般的なNegamax、αβ法、反復深化、PVS、静止探索、置換表を独立に実装した。
+  比較には外部のやねうら王SFNN版（GPLv3）のビルド済みWASMを別プロセスで実行し、
+  USIで入出力した。GPLエンジンのソース、探索パラメータ、ヘッダーは参照・利用していない。
