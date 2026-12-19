@@ -112,20 +112,30 @@ bool decode_rows(Bytes data, std::span<Row> rows) {
   return data.empty();
 }
 
-template <std::size_t Rows, std::size_t Columns>
-bool read_layer(Reader &reader, std::array<std::array<std::int8_t, Columns>, Rows> &layer) {
+// 読み込み時に符号を拡張。第2層は各32列のうち後半16列がパディング。
+template <std::size_t Stride, std::size_t Rows, std::size_t Columns>
+bool read_layer(Reader &reader, std::array<std::array<std::int16_t, Columns>, Rows> &layer) {
+  static_assert(Columns <= Stride);
+  std::array<std::int8_t, Stride> packed{};
   for (auto &row : layer) {
-    if (!reader.read(std::span{row})) {
+    if (!reader.read(std::span{packed})) {
       return false;
     }
+    std::ranges::copy_n(packed.begin(), Columns, row.begin());
   }
   return true;
 }
 
 bool read_head(Reader &reader, Head &head) {
-  return reader.match(0x6333718aU) && reader.read(std::span{head.bias1}) && read_layer(reader, head.layer1) &&
-         reader.read(std::span{head.bias2}) && read_layer(reader, head.layer2) &&
+  return reader.match(0x6333718aU) && reader.read(std::span{head.bias1}) && read_layer<4096>(reader, head.layer1) &&
+         reader.read(std::span{head.bias2}) && read_layer<32>(reader, head.layer2) &&
          reader.read(std::span{&head.bias3, 1}) && reader.read(std::span{head.layer3});
+}
+
+// 最大40駒と両玉の共通面、バイアスを任意の組合せで加算しても16ビットに収まるか。
+bool narrow_row(const Row &row) {
+  constexpr int limit = std::numeric_limits<std::int16_t>::max() / 43;
+  return std::ranges::all_of(row, [](int value) { return value >= -limit && value <= limit; });
 }
 
 bool valid_progress(double value) {
@@ -166,6 +176,12 @@ std::expected<std::shared_ptr<const Weights>, std::string> load_weights(Bytes nn
   if (!decode_rows(bias, std::span{&weights->bias, 1}) || !decode_rows(features, weights->features)) {
     return std::unexpected("nn.binの圧縮データが不正です");
   }
+  weights->narrow_sums = narrow_row(weights->bias) && std::ranges::all_of(weights->features, narrow_row);
+  // 11miniの進行度は2^-16刻み。加減算中の値は高々80項なので丸めが発生しない。
+  weights->exact_progress = std::ranges::all_of(weights->progress, [](double value) {
+    const double scaled = value * 65536;
+    return scaled == std::trunc(scaled);
+  });
   return weights;
 }
 } // namespace chinpansy::detail

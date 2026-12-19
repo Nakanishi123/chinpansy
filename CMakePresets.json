@@ -41,7 +41,7 @@
       "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
       "cacheVariables": {
         "CHINPANSY_BUILD_USI": true,
-        "CMAKE_CXX_FLAGS": "-msimd128",
+        "CHINPANSY_WASM_SIMD": true,
         "BUILD_TESTING": false
       }
     }

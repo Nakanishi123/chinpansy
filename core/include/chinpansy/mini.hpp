@@ -9,6 +9,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <variant>
 
 namespace chinpansy {
 namespace detail {
@@ -36,8 +37,9 @@ public:
   void update(const Position &before, Move move, bool undo);
 
 private:
-  void add(std::size_t view, std::size_t index, int sign);
+  template <typename Value> using Sums = std::array<std::array<Value, 4096>, 2>;
   std::shared_ptr<const detail::Weights> weights_;
-  std::array<std::array<std::int32_t, 4096>, 2> sums_{};
+  std::variant<Sums<std::int16_t>, Sums<std::int32_t>> sums_;
+  std::array<double, 2> progress_{};
 };
 } // namespace chinpansy
