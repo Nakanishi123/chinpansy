@@ -1,0 +1,29 @@
+include(FetchContent)
+FetchContent_Declare(doctest
+  URL https://codeload.github.com/doctest/doctest/tar.gz/refs/tags/v2.5.3
+  URL_HASH SHA256=174ebc4e769928959614789c5b4e9c3d0a0f81a62bb608756b127bfebfb21331
+  SYSTEM EXCLUDE_FROM_ALL
+)
+FetchContent_MakeAvailable(doctest)
+
+add_executable(chinpansy-tests types.cpp position.cpp rules.cpp reference.cpp game.cpp)
+target_compile_definitions(chinpansy-tests PRIVATE DOCTEST_CONFIG_SUPER_FAST_ASSERTS)
+target_link_libraries(chinpansy-tests PRIVATE chinpansy::chinpansy doctest::doctest_with_main)
+target_include_directories(chinpansy-tests PRIVATE ../core/src)
+include("${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake")
+doctest_discover_tests(chinpansy-tests)
+
+if(TARGET perft)
+  function(check_perft depth nodes)
+    add_test(NAME perft-${depth} COMMAND perft ${depth})
+    set_tests_properties(perft-${depth} PROPERTIES PASS_REGULAR_EXPRESSION "nodes=${nodes} ")
+  endfunction()
+  check_perft(0 1)
+  check_perft(1 30)
+  check_perft(2 900)
+  check_perft(3 25470)
+  check_perft(4 719731)
+  if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    check_perft(5 19861490)
+  endif()
+endif()

@@ -1,0 +1,33 @@
+cmake_minimum_required(VERSION 3.28)
+project(chinpansy VERSION 0.1.0 DESCRIPTION "C++23 将棋エンジン" LANGUAGES CXX)
+
+option(CHINPANSY_BUILD_TOOLS "検証・計測用のツールを作成" ${PROJECT_IS_TOP_LEVEL})
+option(CHINPANSY_ENABLE_SANITIZERS "ASanとUBSanで検証" OFF)
+
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+if(MSVC)
+  add_compile_options(/W4 /utf-8)
+else()
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+if(CHINPANSY_ENABLE_SANITIZERS)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" OR MSVC)
+    message(FATAL_ERROR "sanitizeにはGCCまたはClangが必要です")
+  endif()
+  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
+add_subdirectory(core)
+if(CHINPANSY_BUILD_TOOLS)
+  add_subdirectory(tools)
+endif()
+
+if(PROJECT_IS_TOP_LEVEL)
+  include(CTest)
+  if(BUILD_TESTING)
+    add_subdirectory(tests)
+  endif()
+endif()
